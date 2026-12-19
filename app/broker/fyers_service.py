@@ -4,6 +4,7 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 from app.config import get_settings
 from app.state import runtime, utcnow
+from app.token_store import save_token
 
 class RateGate:
     """Conservative shared FYERS REST request gate (process-local)."""
@@ -80,7 +81,8 @@ class FyersService:
     async def initialize(self, token: str):
         from fyers_apiv3 import fyersModel
         async with runtime.lock:
-            self.client = fyersModel.FyersModel(
+            save_token(token)
+        self.client = fyersModel.FyersModel(
                 client_id=self.cfg.fyers_client_id, token=token,
                 log_path="", is_async=False)
             runtime.fyers = self.client
