@@ -186,13 +186,27 @@ class FyersService:
     def set_access_token(self, token: str):
         self.access_token = token
 
-    async def close(self):
+    async def disconnect(self):
+        """Close FYERS streaming and clear this process's authenticated session."""
         self._closing = True
         if self.socket:
             try:
                 await asyncio.to_thread(self.socket.close_connection)
-            except Exception:
-                pass
+            except Exception as exc:
+                runtime.last_error = f"WebSocket close warning: {exc}"
+        self.socket = None
+        self.client = None
+        self.access_token = None
+        runtime.data_socket = None
+        runtime.fyers = None
         runtime.connected = False
+        runtime.authenticated = False
+        runtime.last_tick_at = None
+        runtime.subscribed_symbols.clear()
+        runtime.quotes.clear()
+        return True
+
+    async def close(self):
+        await self.disconnect()
 
 fyers_service = FyersService()
