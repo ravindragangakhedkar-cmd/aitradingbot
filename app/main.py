@@ -265,25 +265,56 @@ async def market_calendar(symbol: str | None = None):
 
 @app.post("/api/conditions/evaluate")
 async def evaluate(payload: EvaluatePayload):
-    # Explicitly fail closed until timestamped FYERS historical/live adapters and
-    # deterministic strategy calculations are connected. Never fabricate readings.
+    # Fail closed until timestamped FYERS data adapters and calculations are connected.
     evaluation_id = str(uuid.uuid4())
-    required = ["IV","HV (10)","HV (30)","RSI (14)","ADX (14)","Choppiness Index (10)","ATR (5)","Options Buildup","Futures Buildup","IVR","IVP","BBWP (7, 100, 2.0)","PVO (12, 26, 9)","Stock Volume (30 min)"]
-    conditions = [{"name": name, "current": None, "previous": None, "delta": None,
-                   "direction": "UNAVAILABLE", "rule": "Strategy rule pending validated data/configuration",
-                   "status": "UNAVAILABLE",
-                   "reason": "No validated FYERS data adapter/calculation is connected for this parameter."}
-                  for name in required]
+    strategy = payload.strategy.upper()
+    if strategy == "CREDIT_PUT_BULL_SPREAD":
+        rules = [
+            ("NIFTY Supertrend (14,3,3)", "NIFTY Supertrend must be green / bullish."),
+            ("Stock Supertrend (14,3,3)", "Selected stock Supertrend must be green / bullish."),
+            ("EMA 20 vs EMA 50", "Stock EMA(20) must be greater than EMA(50)."),
+            ("HV(10) vs HV(30)", "Stock HV(10) must be greater than HV(30)."),
+            ("Implied volatility", "IV must be range-bound or declining slightly; quantify against recent aligned IV observations."),
+            ("ATR(5) vs ATR(20)", "ATR(5) must exceed ATR(20) and be trending upward."),
+            ("Resistance retracement", "Price must not be retracing heavily from the overhead resistance zone."),
+            ("Cash-market volume", "Recent cash-market volume must support the upward price move versus comparable prior sessions."),
+            ("Weekly and daily RSI(14)", "Both weekly and daily RSI(14) must be between 40 and 60 inclusive."),
+            ("ADX(14)", "ADX(14) must be greater than 22 and confirm a directional trend."),
+            ("Stock futures buildup", "Futures must show long buildup (price↑, OI↑) or short covering (price↑, OI↓)."),
+            ("Support distance and price structure", "Price must be trading materially above support and moving upward."),
+            ("Put credit spread strikes and hedge", "Suggest a short put and a lower-strike long put only after validated option-chain liquidity, bid/ask, expiry and risk data are available."),
+        ]
+    else:
+        rules = [
+            (name, "Iron Condor condition requires validated, timestamp-aligned FYERS data.")
+            for name in ["NIFTY range-bound regime", "Stock IV vs HV(10)", "HV(10) vs HV(30)",
+                         "IV and HV trend", "ATR compression", "Cash-market volume",
+                         "Call writing above ATM", "Put writing below ATM", "Options buildup",
+                         "Futures buildup", "IV Rank", "IV Percentile", "ADX(14)", "RSI(14)"]
+        ]
+    conditions = [{
+        "name": name, "current": None, "previous": None, "delta": None,
+        "direction": "UNAVAILABLE", "rule": rule, "status": "UNAVAILABLE",
+        "matched": None, "result": "NOT VERIFIED",
+        "reason": "No validated FYERS data adapter/calculation is connected for this condition."
+    } for name, rule in rules]
     cfg = get_settings()
     market_calendar = build_market_calendar(None, payload.symbol, cfg.nse_holidays, cfg.bse_holidays)
-    item = {"id": evaluation_id, "symbol": payload.symbol.upper(),
-            "strategy": payload.strategy.upper(), "status": "INSUFFICIENT_DATA",
-            "market_calendar": market_calendar,
-            "conditions": conditions,
-            "support_resistance": {"support": "UNAVAILABLE", "resistance": "UNAVAILABLE"},
-            "directional_bias": "UNAVAILABLE", "data_timestamp": None,
-            "reason": "Evaluation is fail-closed: validated current and 30-minute historical market data, S/R calculations, option-chain Greeks and liquidity evidence are not connected yet. No trade signal can be issued.",
-            "order_authorized": False, "updated_at": utcnow()}
+    item = {
+        "id": evaluation_id, "symbol": payload.symbol.upper(), "strategy": strategy,
+        "status": "INSUFFICIENT_DATA", "market_calendar": market_calendar,
+        "conditions": conditions,
+        "support_resistance": {"support": "UNAVAILABLE", "resistance": "UNAVAILABLE"},
+        "directional_bias": "UNAVAILABLE", "data_timestamp": None,
+        "option_structure": {
+            "strategy": "Bull Put Credit Spread" if strategy == "CREDIT_PUT_BULL_SPREAD" else "UNAVAILABLE",
+            "short_put": "UNAVAILABLE", "long_put_hedge": "UNAVAILABLE",
+            "net_credit": "UNAVAILABLE", "max_profit": "UNAVAILABLE",
+            "max_loss": "UNAVAILABLE", "reason": "Live, expiry-matched option-chain bid/ask and contract data are not connected. No strikes or prices will be guessed."
+        } if strategy == "CREDIT_PUT_BULL_SPREAD" else None,
+        "reason": "Evaluation is fail-closed. Current and historical FYERS candles, NIFTY and stock Supertrend, weekly/daily indicators, cash volume, stock futures OI and timestamp-aligned option-chain quotes are not connected to the condition engine. Every condition is therefore NOT VERIFIED, not a pass or a fail. No trade signal can be issued.",
+        "order_authorized": False, "updated_at": utcnow()
+    }
     runtime.evaluations[evaluation_id] = item
     await save_evaluation(item)
     return item
