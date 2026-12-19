@@ -26,6 +26,14 @@ def save_token(token: str) -> None:
     except OSError:
         pass
 
+def delete_token() -> None:
+    """Remove the encrypted locally persisted FYERS access token."""
+    path = _path()
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as exc:
+        raise RuntimeError(f"Could not remove stored FYERS token: {exc}") from exc
+
 def load_token() -> str | None:
     path = _path()
     if not path.exists():
