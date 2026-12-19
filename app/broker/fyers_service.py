@@ -122,17 +122,15 @@ class FyersService:
         if not token:
             raise RuntimeError("No access token available for WebSocket.")
         self._closing = False
+        loop = asyncio.get_running_loop()
         def on_message(message):
             runtime.last_tick_at = utcnow()
             if isinstance(message, dict):
                 symbol = message.get("symbol")
                 if symbol:
                     runtime.quotes[symbol] = {**message, "received_at": runtime.last_tick_at}
-            try:
-                loop = asyncio.get_running_loop()
-                loop.create_task(self.broadcast({"type":"tick","data":message}))
-            except RuntimeError:
-                pass
+            if not loop.is_closed():
+                loop.call_soon_threadsafe(asyncio.create_task, self.broadcast({"type":"tick","data":message}))
         def on_error(message):
             runtime.last_error = str(message)
             runtime.connected = False
