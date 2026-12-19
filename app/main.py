@@ -255,6 +255,68 @@ async def algo_status():
             "strategy_engine_ready":False,
             "reason":"The current condition endpoint is a scaffold and does not yet produce validated strategy signals. Automatic strategy execution remains locked until quantitative evaluation, hedge construction, risk limits and order monitoring are implemented."}
 
+@app.get("/api/charts/ohlc")
+async def chart_ohlc(symbol: str, days: int = 60):
+    """Return one-hour candles plus previous-week pivots and a recent swing Fibonacci ladder."""
+    from datetime import date, timedelta
+    if not symbol or not (symbol.startswith("NSE:") or symbol.startswith("BSE:")):
+        raise HTTPException(422, "Use a fully qualified NSE: or BSE: FYERS symbol.")
+    if not runtime.authenticated:
+        raise HTTPException(401, "Authenticate with FYERS to load chart candles.")
+    days = max(10, min(int(days), 180))
+    end = date.today()
+    start = end - timedelta(days=days)
+    payload = {"symbol": symbol, "resolution": "60", "date_format": "1",
+               "range_from": start.isoformat(), "range_to": end.isoformat(),
+               "cont_flag": "1"}
+    try:
+        response = await fyers_service.call("history", payload)
+    except Exception as exc:
+        raise HTTPException(503, f"FYERS one-hour history request failed: {exc}")
+    if not isinstance(response, dict) or response.get("s") != "ok":
+        raise HTTPException(503, f"FYERS did not return valid one-hour candles: {response}")
+    raw = response.get("candles") or []
+    if len(raw) < 10:
+        raise HTTPException(503, "Insufficient one-hour candle history to calculate swing Fibonacci levels.")
+    candles = [{"time": int(c[0]), "open": float(c[1]), "high": float(c[2]),
+                "low": float(c[3]), "close": float(c[4]), "volume": float(c[5]) if len(c)>5 else 0}
+               for c in raw if len(c) >= 5]
+    # Derive prior completed calendar week from returned hourly candles.
+    from datetime import datetime, timezone
+    weekly = {}
+    for c in candles:
+        dt = datetime.fromtimestamp(c["time"], timezone.utc).date()
+        key = dt.isocalendar()[:2]
+        bucket = weekly.setdefault(key, {"high": c["high"], "low": c["low"], "close": c["close"]})
+        bucket["high"] = max(bucket["high"], c["high"])
+        bucket["low"] = min(bucket["low"], c["low"])
+        bucket["close"] = c["close"]
+    keys = sorted(weekly)
+    if len(keys) < 2:
+        raise HTTPException(503, "Insufficient completed weekly history for weekly pivot calculations.")
+    prev = weekly[keys[-2]]
+    pp = (prev["high"] + prev["low"] + prev["close"]) / 3
+    pivots = {"PP": pp, "R1": 2*pp-prev["low"], "R2": pp+(prev["high"]-prev["low"]),
+              "R3": prev["high"]+2*(pp-prev["low"]), "S1": 2*pp-prev["high"],
+              "S2": pp-(prev["high"]-prev["low"]), "S3": prev["low"]-2*(prev["high"]-pp)}
+    # Use the most recent five completed trading sessions' hourly range as the swing.
+    recent = candles[-35:]
+    hi = max(recent, key=lambda c:c["high"])
+    lo = min(recent, key=lambda c:c["low"])
+    up_swing = hi["time"] > lo["time"]
+    low_price, high_price = sorted([lo["low"], hi["high"]])
+    span = high_price-low_price
+    fib_ratios = [0.0, 0.2, 0.38, 0.5, 0.786, 1.0]
+    fib = {}
+    for ratio in fib_ratios:
+        value = low_price + span*ratio if up_swing else high_price-span*ratio
+        fib[f"{ratio*100:g}%"] = value
+    return {"symbol": symbol, "timeframe": "1h", "candles": candles,
+            "weekly_pivots": pivots, "pivot_basis": "previous completed ISO week",
+            "fib_levels": fib, "swing": {"direction": "low-to-high" if up_swing else "high-to-low",
+            "low": low_price, "high": high_price, "method": "extreme hourly high/low in latest 35 candles"}}
+
+
 @app.get("/api/market/calendar")
 async def market_calendar(symbol: str | None = None):
     cfg = get_settings()
