@@ -71,6 +71,7 @@ async def fyers_status():
 async def fyers_disconnect():
     # Close the market-data socket and clear the in-memory broker session.
     task = getattr(app.state, "fyers_stream_task", None)
+    oauth_states.clear()
     await fyers_service.disconnect()
     if task and not task.done():
         task.cancel()
