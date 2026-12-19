@@ -100,6 +100,64 @@ class FyersService:
         fn = getattr(self.client, method)
         return await asyncio.to_thread(fn, payload) if payload is not None else await asyncio.to_thread(fn)
 
+    async def reference_price(self, symbol: str, now=None):
+        """Resolve the authoritative stock price: live LTP in session, latest daily close otherwise."""
+        from datetime import datetime, timedelta
+        from zoneinfo import ZoneInfo
+        from app.market_calendar import market_session_open
+        cfg = get_settings()
+        local_now = now or datetime.now(ZoneInfo("Asia/Kolkata"))
+        is_open = market_session_open(local_now, symbol, cfg.nse_holidays, cfg.bse_holidays)
+
+        if is_open:
+            quote = runtime.quotes.get(symbol) or {}
+            ltp = quote.get("ltp", quote.get("lp"))
+            if ltp is not None:
+                try:
+                    value = float(ltp)
+                    if value > 0:
+                        return {"symbol": symbol, "price": value, "basis": "LTP",
+                                "market_open": True, "source": "FYERS WebSocket",
+                                "timestamp": quote.get("received_at")}
+                except (TypeError, ValueError):
+                    pass
+            response = await self.call("quotes", {"symbols": symbol})
+            rows = response.get("d", []) if isinstance(response, dict) else []
+            for row in rows:
+                data = row.get("v", {}) if isinstance(row, dict) else {}
+                if row.get("n") == symbol or data.get("symbol") == symbol:
+                    value = data.get("lp", data.get("ltp"))
+                    try:
+                        value = float(value)
+                    except (TypeError, ValueError):
+                        value = 0
+                    if value > 0:
+                        return {"symbol": symbol, "price": value, "basis": "LTP",
+                                "market_open": True, "source": "FYERS quotes",
+                                "timestamp": local_now.isoformat()}
+            raise RuntimeError("Market is open, but a valid current FYERS LTP is unavailable.")
+
+        end = local_now.date()
+        start = end - timedelta(days=14)
+        response = await self.call("history", {
+            "symbol": symbol, "resolution": "D", "date_format": "1",
+            "range_from": start.isoformat(), "range_to": end.isoformat(),
+            "cont_flag": "1"
+        })
+        rows = response.get("candles", []) if isinstance(response, dict) and response.get("s") == "ok" else []
+        if not rows:
+            raise RuntimeError("Market is closed and FYERS did not return a valid daily close.")
+        last = max(rows, key=lambda candle: int(candle[0]))
+        try:
+            close = float(last[4])
+        except (TypeError, ValueError, IndexError):
+            close = 0
+        if close <= 0:
+            raise RuntimeError("Latest completed FYERS daily candle has no valid closing price.")
+        return {"symbol": symbol, "price": close, "basis": "LAST_CLOSE",
+                "market_open": False, "source": "FYERS daily candle close",
+                "candle_timestamp": int(last[0])}
+
     async def profile(self):
         result = await self.call("get_profile")
         if not isinstance(result, dict) or result.get("s") == "error":
