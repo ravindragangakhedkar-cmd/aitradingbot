@@ -71,7 +71,8 @@ class FyersService:
             secret_key=self.cfg.fyers_secret_key,
             redirect_uri=self.cfg.fyers_redirect_uri,
             response_type="code", grant_type="authorization_code")
-        response = session.generate_token(auth_code=auth_code)
+        session.set_token(auth_code)
+        response = session.generate_token()
         if not isinstance(response, dict) or not response.get("access_token"):
             raise RuntimeError(f"FYERS token exchange failed: {response}")
         return response["access_token"]
@@ -142,7 +143,9 @@ class FyersService:
             runtime.last_error = None
             wanted = list(runtime.subscribed_symbols)
             if wanted:
+                if wanted:
                 self.socket.subscribe(symbols=wanted, data_type="SymbolUpdate")
+            self.socket.keep_running()
         self.socket = data_ws.FyersDataSocket(
             access_token=f"{self.cfg.fyers_client_id}:{token}",
             log_path="", litemode=False, write_to_file=False,
