@@ -283,6 +283,7 @@ async def evaluate(payload: EvaluatePayload):
             ("Stock futures buildup", "Futures must show long buildup (price↑, OI↑) or short covering (price↑, OI↓)."),
             ("Support distance and price structure", "Price must be trading materially above support and moving upward."),
             ("Put credit spread strikes and hedge", "Suggest a short put and a lower-strike long put only after validated option-chain liquidity, bid/ask, expiry and risk data are available."),
+            ("3-day stock PCR trend", "The selected stock's put-call ratio must be calculated consistently from matched-expiry option-chain OI (or a clearly specified consistent PCR basis) and rise across the last three completed trading sessions; all three daily observations must be valid and timestamp-aligned."),
         ]
     else:
         rules = [
