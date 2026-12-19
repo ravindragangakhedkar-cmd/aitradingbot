@@ -135,6 +135,11 @@ async def funds():
 async def positions():
     try: return await fyers_service.positions()
     except Exception as exc: raise HTTPException(503,str(exc))
+
+@app.get("/api/holdings")
+async def holdings():
+    try: return await fyers_service.holdings()
+    except Exception as exc: raise HTTPException(503,str(exc))
 @app.get("/api/orders")
 async def orders():
     try: return await fyers_service.orderbook()
