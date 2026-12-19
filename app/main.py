@@ -1,0 +1,143 @@
+import asyncio, secrets, uuid
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, Field
+from app.config import get_settings
+from app.database import init_db, save_evaluation, load_evaluation
+from app.state import runtime, utcnow
+from app.broker.fyers_service import fyers_service
+
+oauth_states: dict[str, float] = {}
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await init_db()
+    token = get_settings().fyers_access_token
+    if token and fyers_service.configured():
+        try:
+            fyers_service.set_access_token(token)
+            await fyers_service.initialize(token)
+        except Exception as exc:
+            runtime.last_error = f"Startup authentication check failed: {exc}"
+    yield
+    await fyers_service.close()
+
+app = FastAPI(title="AI Trading Bot", version="0.1.0", lifespan=lifespan)
+templates = Jinja2Templates(directory="app/templates")
+
+class RedirectPayload(BaseModel):
+    redirect_url: str = Field(min_length=10)
+class EvaluatePayload(BaseModel):
+    symbol: str
+    strategy: str = "IRON_CONDOR"
+    market_data: dict = Field(default_factory=dict)
+class OrderPreview(BaseModel):
+    symbol: str
+    qty: int = Field(gt=0)
+    side: str
+    order_type: int = 2
+    product_type: str = "INTRADAY"
+    limit_price: float = 0
+    stop_price: float = 0
+    disclosed_qty: int = 0
+
+@app.get("/", response_class=HTMLResponse)
+async def dashboard(request: Request):
+    return templates.TemplateResponse("dashboard.html", {"request":request})
+
+@app.get("/api/health")
+async def health():
+    return {"status":"ok","authenticated":runtime.authenticated,
+            "websocket_connected":runtime.connected,"last_tick_at":runtime.last_tick_at,
+            "last_error":runtime.last_error,"evaluation_count":len(runtime.evaluations)}
+
+@app.get("/api/fyers/status")
+async def fyers_status():
+    return {"configured":fyers_service.configured(),"authenticated":runtime.authenticated,
+            "market_data_connected":runtime.connected,"last_tick_at":runtime.last_tick_at,
+            "subscribed_symbols":sorted(runtime.subscribed_symbols),"last_error":runtime.last_error}
+
+@app.get("/auth/fyers/login")
+async def fyers_login():
+    if not fyers_service.configured():
+        raise HTTPException(400,"Set FYERS_CLIENT_ID and FYERS_SECRET_KEY in environment.")
+    state = secrets.token_urlsafe(32)
+    oauth_states[state] = asyncio.get_running_loop().time()
+    return {"authorization_url":fyers_service.auth_url(state),"state":state}
+
+@app.post("/api/fyers/decipher")
+async def decipher(payload: RedirectPayload):
+    # State is one-time and created by /auth/fyers/login. Do not accept arbitrary state.
+    from urllib.parse import urlparse, parse_qs
+    params = parse_qs(urlparse(payload.redirect_url.strip()).query)
+    state = (params.get("state") or [None])[0]
+    if not state or state not in oauth_states:
+        raise HTTPException(400,"Unknown, expired, or already-used OAuth state. Start a new login.")
+    issued = oauth_states.pop(state)
+    if asyncio.get_running_loop().time() - issued > 600:
+        raise HTTPException(400,"OAuth state expired. Start a new login.")
+    try:
+        code = fyers_service.decipher_redirect(payload.redirect_url, state)
+        token = await asyncio.to_thread(fyers_service.exchange_code, code)
+        fyers_service.set_access_token(token)
+        await fyers_service.initialize(token)
+        return {"authenticated":True,"message":"FYERS authentication verified. Token is not returned."}
+    except Exception as exc:
+        runtime.last_error = str(exc)
+        raise HTTPException(400,f"FYERS authentication failed: {exc}")
+
+@app.get("/api/funds")
+async def funds():
+    try: return await fyers_service.funds()
+    except Exception as exc: raise HTTPException(503,str(exc))
+@app.get("/api/positions")
+async def positions():
+    try: return await fyers_service.positions()
+    except Exception as exc: raise HTTPException(503,str(exc))
+@app.get("/api/orders")
+async def orders():
+    try: return await fyers_service.orderbook()
+    except Exception as exc: raise HTTPException(503,str(exc))
+
+@app.post("/api/orders/preview")
+async def order_preview(order: OrderPreview):
+    if order.side.upper() not in {"BUY","SELL"}:
+        raise HTTPException(422,"side must be BUY or SELL")
+    return {"preview":order.model_dump(),"live_orders_enabled":get_settings().live_orders_enabled,
+            "execution":"Not submitted. Explicit approval and risk validation required."}
+
+@app.post("/api/orders/execute")
+async def order_execute(order: OrderPreview):
+    if not get_settings().live_orders_enabled:
+        raise HTTPException(403,"Live orders are disabled. Enable only after independent risk and approval controls are configured.")
+    raise HTTPException(501,"Live execution is intentionally not enabled in this initial scaffold.")
+
+@app.post("/api/conditions/evaluate")
+async def evaluate(payload: EvaluatePayload):
+    # Initial scaffold: durable job record. Strategy rules are implemented in the next module.
+    evaluation_id = str(uuid.uuid4())
+    item = {"id":evaluation_id,"symbol":payload.symbol.upper(),
+            "strategy":payload.strategy.upper(),"status":"PENDING",
+            "conditions":[],"reason":"Quantitative data adapters and strategy rules are not yet configured.",
+            "order_authorized":False,"updated_at":utcnow()}
+    runtime.evaluations[evaluation_id] = item
+    await save_evaluation(item)
+    return item
+
+@app.get("/api/conditions/status/{evaluation_id}")
+async def evaluation_status(evaluation_id: str):
+    item = runtime.evaluations.get(evaluation_id) or await load_evaluation(evaluation_id)
+    if not item: raise HTTPException(404,"Evaluation not found")
+    return item
+
+@app.websocket("/ws/engine")
+async def engine_ws(ws: WebSocket):
+    await ws.accept()
+    runtime.clients.add(ws)
+    try:
+        await ws.send_json({"type":"status","data":{"authenticated":runtime.authenticated,"websocket_connected":runtime.connected}})
+        while True: await ws.receive_text()
+    except WebSocketDisconnect:
+        runtime.clients.discard(ws)
