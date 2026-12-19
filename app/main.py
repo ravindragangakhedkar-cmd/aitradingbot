@@ -255,12 +255,22 @@ async def algo_status():
 
 @app.post("/api/conditions/evaluate")
 async def evaluate(payload: EvaluatePayload):
-    # Initial scaffold: durable job record. Strategy rules are implemented in the next module.
+    # Explicitly fail closed until timestamped FYERS historical/live adapters and
+    # deterministic strategy calculations are connected. Never fabricate readings.
     evaluation_id = str(uuid.uuid4())
-    item = {"id":evaluation_id,"symbol":payload.symbol.upper(),
-            "strategy":payload.strategy.upper(),"status":"PENDING",
-            "conditions":[],"reason":"Quantitative data adapters and strategy rules are not yet configured.",
-            "order_authorized":False,"updated_at":utcnow()}
+    required = ["IV","HV (10)","HV (30)","RSI (14)","ADX (14)","Choppiness Index (10)","ATR (5)","Options Buildup","Futures Buildup","IVR","IVP","BBWP (7, 100, 2.0)","PVO (12, 26, 9)","Stock Volume (30 min)"]
+    conditions = [{"name": name, "current": None, "previous": None, "delta": None,
+                   "direction": "UNAVAILABLE", "rule": "Strategy rule pending validated data/configuration",
+                   "status": "UNAVAILABLE",
+                   "reason": "No validated FYERS data adapter/calculation is connected for this parameter."}
+                  for name in required]
+    item = {"id": evaluation_id, "symbol": payload.symbol.upper(),
+            "strategy": payload.strategy.upper(), "status": "INSUFFICIENT_DATA",
+            "conditions": conditions,
+            "support_resistance": {"support": "UNAVAILABLE", "resistance": "UNAVAILABLE"},
+            "directional_bias": "UNAVAILABLE", "data_timestamp": None,
+            "reason": "Evaluation is fail-closed: validated current and 30-minute historical market data, S/R calculations, option-chain Greeks and liquidity evidence are not connected yet. No trade signal can be issued.",
+            "order_authorized": False, "updated_at": utcnow()}
     runtime.evaluations[evaluation_id] = item
     await save_evaluation(item)
     return item
