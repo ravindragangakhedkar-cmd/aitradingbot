@@ -53,7 +53,7 @@ class OrderPreview(BaseModel):
 
 @app.get("/", response_class=HTMLResponse)
 async def dashboard(request: Request):
-    return templates.TemplateResponse("dashboard.html", {"request":request})
+    return templates.TemplateResponse(request=request, name="dashboard.html", context={"request": request})
 
 @app.get("/api/health")
 async def health():
