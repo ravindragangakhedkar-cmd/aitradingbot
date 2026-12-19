@@ -10,7 +10,7 @@ class RateGate:
     """Conservative shared FYERS REST request gate (process-local)."""
     def __init__(self):
         cfg = get_settings()
-        self.per_second = max(0.2, cfg.fyers_requests_per_second)
+        self.per_second = max(1, int(cfg.fyers_requests_per_second))
         self.per_minute = max(1, cfg.fyers_requests_per_minute)
         self.events = deque()
         self.lock = asyncio.Lock()
@@ -21,13 +21,14 @@ class RateGate:
                 now = time.monotonic()
                 while self.events and now - self.events[0] >= 60:
                     self.events.popleft()
-                second_count = sum(now - t < 1 for t in self.events)
+                recent = [t for t in self.events if now - t < 1]
+                second_count = len(recent)
                 if second_count < self.per_second and len(self.events) < self.per_minute:
                     self.events.append(now)
                     return
                 delays = []
                 if second_count >= self.per_second:
-                    delays.append(1 - (now - self.events[-int(self.per_second)]))
+                    delays.append(1 - (now - recent[-self.per_second]))
                 if len(self.events) >= self.per_minute:
                     delays.append(60 - (now - self.events[0]))
                 await asyncio.sleep(max(0.05, min(delays or [0.2])))
@@ -151,7 +152,7 @@ class FyersService:
         self.socket = data_ws.FyersDataSocket(
             access_token=f"{self.cfg.fyers_client_id}:{token}",
             log_path="", litemode=False, write_to_file=False,
-            reconnect=True, on_connect=on_open, on_close=on_close,
+            reconnect=True, reconnect_retry=10, on_connect=on_open, on_close=on_close,
             on_error=on_error, on_message=on_message)
         runtime.data_socket = self.socket
         if symbols:
