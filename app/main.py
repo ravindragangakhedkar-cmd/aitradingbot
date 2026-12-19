@@ -303,3 +303,6 @@ async def engine_ws(ws: WebSocket):
         while True: await ws.receive_text()
     except WebSocketDisconnect:
         runtime.clients.discard(ws)
+
+from app.universe import router as universe_router
+app.include_router(universe_router)
