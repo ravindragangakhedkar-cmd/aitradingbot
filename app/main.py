@@ -1,6 +1,6 @@
 import asyncio, secrets, uuid
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect, Header
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
@@ -149,8 +149,10 @@ async def order_preview(order: OrderPreview):
             "execution":"Preview only. No broker request has been sent."}
 
 @app.post("/api/orders/execute")
-async def order_execute(order: OrderPreview):
+async def order_execute(order: OrderPreview, x_trade_approval: str = Header(default="")):
     cfg = get_settings()
+    if not cfg.trading_api_key or not secrets.compare_digest(x_trade_approval, cfg.trading_api_key):
+        raise HTTPException(401,"Missing or invalid X-Trade-Approval header.")
     if not cfg.live_orders_enabled:
         raise HTTPException(403,"Live orders are disabled. Set LIVE_ORDERS_ENABLED=true only after activating a FYERS trading app and whitelisting this server's static IP.")
     if not runtime.authenticated:
@@ -207,10 +209,13 @@ async def order_execute(order: OrderPreview):
 
 
 @app.post("/api/orders/cancel/{order_id}")
-async def cancel_order(order_id: str):
+async def cancel_order(order_id: str, x_trade_approval: str = Header(default="")):
     if not runtime.authenticated:
         raise HTTPException(401,"FYERS session is not authenticated.")
-    if not get_settings().live_orders_enabled:
+    cfg = get_settings()
+    if not cfg.trading_api_key or not secrets.compare_digest(x_trade_approval, cfg.trading_api_key):
+        raise HTTPException(401,"Missing or invalid X-Trade-Approval header.")
+    if not cfg.live_orders_enabled:
         raise HTTPException(403,"Live order management is disabled.")
     try:
         return await fyers_service.cancel_order(order_id)
