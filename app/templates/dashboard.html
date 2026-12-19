@@ -14,7 +14,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#cbd5e1}.ok{color:#4ade80}
 <section class="card"><small>Last market tick</small><h2 id="tick">—</h2></section></div>
 <section class="card"><h2>Auto-decipher redirect URL</h2><p class="muted">Start login first, then paste the complete FYERS redirect URL. The server validates the one-time OAuth state.</p>
 <textarea id="redirect" rows="3" placeholder="Paste complete FYERS redirect URL"></textarea><button onclick="decipher()">Authenticate FYERS</button><pre id="authresult"></pre></section>
-<section class="card"><h2>Account interfaces</h2><button onclick="get('/api/funds')">Query funds</button> <button onclick="get('/api/positions')">Query net positions</button> <button onclick="get('/api/orders')">Query order book</button><pre id="result"></pre></section>
+<section class="card"><h2>Account interfaces</h2><button onclick="get('/api/funds')">Query funds</button> <button onclick="get('/api/holdings')">Query holdings</button> <button onclick="get('/api/positions')">Query net positions</button> <button onclick="get('/api/orders')">Query order book</button><pre id="result"></pre></section>
 <section class="card"><h2>Live order entry</h2><p class="muted">Orders are sent only when server-side LIVE_ORDERS_ENABLED=true and you explicitly confirm each request. Single-leg short options are blocked.</p>
 <div class="grid">
 <div><label>FYERS symbol</label><input id="ordSymbol" value="NSE:SBIN-EQ"></div>
