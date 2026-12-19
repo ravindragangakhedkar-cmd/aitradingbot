@@ -8,6 +8,7 @@ from app.config import get_settings
 from app.database import init_db, save_evaluation, load_evaluation, get_order_request, reserve_order_request, finish_order_request
 from app.state import runtime, utcnow
 from app.broker.fyers_service import fyers_service
+from app.market_calendar import build_market_calendar
 from app.token_store import load_token, delete_token
 import re
 
@@ -253,6 +254,15 @@ async def algo_status():
             "strategy_engine_ready":False,
             "reason":"The current condition endpoint is a scaffold and does not yet produce validated strategy signals. Automatic strategy execution remains locked until quantitative evaluation, hedge construction, risk limits and order monitoring are implemented."}
 
+@app.get("/api/market/calendar")
+async def market_calendar(symbol: str | None = None):
+    cfg = get_settings()
+    try:
+        return build_market_calendar(None, symbol, cfg.nse_holidays, cfg.bse_holidays)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
 @app.post("/api/conditions/evaluate")
 async def evaluate(payload: EvaluatePayload):
     # Explicitly fail closed until timestamped FYERS historical/live adapters and
@@ -264,8 +274,11 @@ async def evaluate(payload: EvaluatePayload):
                    "status": "UNAVAILABLE",
                    "reason": "No validated FYERS data adapter/calculation is connected for this parameter."}
                   for name in required]
+    cfg = get_settings()
+    market_calendar = build_market_calendar(None, payload.symbol, cfg.nse_holidays, cfg.bse_holidays)
     item = {"id": evaluation_id, "symbol": payload.symbol.upper(),
             "strategy": payload.strategy.upper(), "status": "INSUFFICIENT_DATA",
+            "market_calendar": market_calendar,
             "conditions": conditions,
             "support_resistance": {"support": "UNAVAILABLE", "resistance": "UNAVAILABLE"},
             "directional_bias": "UNAVAILABLE", "data_timestamp": None,
