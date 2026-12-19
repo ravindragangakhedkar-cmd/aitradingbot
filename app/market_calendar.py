@@ -50,6 +50,16 @@ def trading_date(now: datetime | None = None, holidays: set[date] | None = None)
     return today
 
 
+def market_session_open(now: datetime | None = None, symbol: str | None = None,
+                       nse_holidays_raw: str = "", bse_holidays_raw: str = "") -> bool:
+    """True only during the selected Indian exchange's regular cash session."""
+    local = (now or datetime.now(IST)).astimezone(IST)
+    exchange = (symbol or "").strip().upper().split(":", 1)[0]
+    holidays = _parse_holidays(bse_holidays_raw if exchange == "BSE" else nse_holidays_raw)
+    return (_is_session(local.date(), holidays)
+            and MARKET_OPEN <= local.time() <= time(15, 30))
+
+
 def _adjust_expiry(day: date, holidays: set[date]) -> date:
     return _previous_session(day, holidays)
 
