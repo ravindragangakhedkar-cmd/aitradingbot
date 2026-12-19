@@ -36,6 +36,7 @@ class EvaluatePayload(BaseModel):
     symbol: str
     strategy: str = "IRON_CONDOR"
     market_data: dict = Field(default_factory=dict)
+    allow_boundary_relaxation: bool = True
 class StreamRequest(BaseModel):
     symbols: list[str] = Field(default_factory=list)
 
@@ -293,11 +294,33 @@ async def evaluate(payload: EvaluatePayload):
                          "Call writing above ATM", "Put writing below ATM", "Options buildup",
                          "Futures buildup", "IV Rank", "IV Percentile", "ADX(14)", "RSI(14)"]
         ]
+    # Boundary relaxation is deliberately limited to soft numerical thresholds.
+    # Directional confirmation, data quality, contract validity and protective hedges
+    # remain hard gates and can never be relaxed.
+    soft_boundary_guidance = {
+        "EMA 20 vs EMA 50": "If EMA20 is marginally below EMA50 by no more than 0.3%, mark RELAXED only when EMA20 is rising and price structure remains bullish.",
+        "HV(10) vs HV(30)": "Allow HV10 to be within 5% below HV30 only when volatility is expanding and all other directional gates pass.",
+        "ATR(5) vs ATR(20)": "Allow ATR5 to be within 5% below ATR20 only when ATR5 is rising on consecutive observations.",
+        "Weekly and daily RSI(14)": "Allow RSI 38–40 or 60–62 as a boundary exception only when both timeframes are directionally supportive.",
+        "ADX(14)": "Allow ADX 20–22 only when ADX is rising and directional movement confirms the strategy bias.",
+        "3-day stock PCR trend": "Allow one near-flat daily step (change within 2%) only if the three-session PCR trend is otherwise rising and no session has a material decline.",
+        "Implied volatility": "Allow a very small uptick (up to 2% relative over the comparison window) only if IV remains range-bound and option liquidity is sound.",
+        "Cash-market volume": "Allow volume up to 10% below the comparison average only if price/volume direction and futures buildup independently confirm the move.",
+        "Resistance retracement": "Allow a shallow pullback within 1% of the recent swing high only if support holds and price resumes upward.",
+        "Support distance and price structure": "Allow a modest support-distance shortfall (up to 0.5% of price) only if support is intact and price is rising.",
+        "Stock futures buildup": "No relaxation: futures price must be rising and OI must show long buildup or short covering.",
+        "NIFTY Supertrend (14,3,3)": "No relaxation: NIFTY Supertrend must be green.",
+        "Stock Supertrend (14,3,3)": "No relaxation: stock Supertrend must be green.",
+        "Put credit spread strikes and hedge": "No relaxation: a valid lower-strike protective put, matched expiry, executable quotes and defined max loss are mandatory."
+    }
     conditions = [{
         "name": name, "current": None, "previous": None, "delta": None,
         "direction": "UNAVAILABLE", "rule": rule, "status": "UNAVAILABLE",
         "matched": None, "result": "NOT VERIFIED",
-        "reason": "No validated FYERS data adapter/calculation is connected for this condition."
+        "relaxation_allowed": bool(payload.allow_boundary_relaxation and name in soft_boundary_guidance),
+        "relaxation_policy": soft_boundary_guidance.get(name, "No boundary relaxation. This condition is a hard gate or has no approved tolerance."),
+        "relaxed": False, "relaxation_reason": None,
+        "reason": "No validated FYERS data adapter/calculation is connected for this condition; missing data cannot be relaxed or counted as a pass."
     } for name, rule in rules]
     cfg = get_settings()
     market_calendar = build_market_calendar(None, payload.symbol, cfg.nse_holidays, cfg.bse_holidays)
@@ -313,7 +336,15 @@ async def evaluate(payload: EvaluatePayload):
             "net_credit": "UNAVAILABLE", "max_profit": "UNAVAILABLE",
             "max_loss": "UNAVAILABLE", "reason": "Live, expiry-matched option-chain bid/ask and contract data are not connected. No strikes or prices will be guessed."
         } if strategy == "CREDIT_PUT_BULL_SPREAD" else None,
-        "reason": "Evaluation is fail-closed. Current and historical FYERS candles, NIFTY and stock Supertrend, weekly/daily indicators, cash volume, stock futures OI and timestamp-aligned option-chain quotes are not connected to the condition engine. Every condition is therefore NOT VERIFIED, not a pass or a fail. No trade signal can be issued.",
+        "boundary_relaxation": {
+            "enabled": payload.allow_boundary_relaxation,
+            "policy": "Only explicitly listed soft numerical conditions may use narrow boundary tolerances. Every relaxed condition must be labelled RELAXED and named in relaxed_conditions.",
+            "relaxed_conditions": [],
+            "hard_gates": ["NIFTY and stock Supertrend direction", "valid timestamped data", "futures price/OI direction", "protective option hedge", "valid expiry and executable option quotes"],
+            "note": "Relaxation never converts missing or stale data into a pass."
+        },
+        "relaxed_conditions": [],
+        "reason": "Evaluation is fail-closed. The boundary-relaxation policy is configured, but validated FYERS observations and calculations are not connected. Every condition remains NOT VERIFIED until measured data is available; no boundary exception can be applied to missing data.",
         "order_authorized": False, "updated_at": utcnow()
     }
     runtime.evaluations[evaluation_id] = item
