@@ -33,6 +33,9 @@ class EvaluatePayload(BaseModel):
     symbol: str
     strategy: str = "IRON_CONDOR"
     market_data: dict = Field(default_factory=dict)
+class StreamRequest(BaseModel):
+    symbols: list[str] = Field(default_factory=list)
+
 class OrderPreview(BaseModel):
     symbol: str
     qty: int = Field(gt=0)
@@ -87,6 +90,37 @@ async def decipher(payload: RedirectPayload):
     except Exception as exc:
         runtime.last_error = str(exc)
         raise HTTPException(400,f"FYERS authentication failed: {exc}")
+
+
+@app.post("/api/fyers/stream/start")
+async def start_market_stream(payload: StreamRequest):
+    if not runtime.authenticated:
+        raise HTTPException(401, "Authenticate with FYERS before starting the market stream.")
+    if runtime.connected:
+        if payload.symbols:
+            await fyers_service.subscribe(payload.symbols)
+        return {"started": True, "already_running": True,
+                "subscribed_symbols": sorted(runtime.subscribed_symbols)}
+    if payload.symbols:
+        runtime.subscribed_symbols.update(payload.symbols)
+    # Run the SDK's blocking socket loop outside the request handler.
+    task = getattr(app.state, "fyers_stream_task", None)
+    if task is None or task.done():
+        app.state.fyers_stream_task = asyncio.create_task(
+            fyers_service.start_data_socket(payload.symbols or None))
+    return {"started": True, "status": "CONNECTING",
+            "subscribed_symbols": sorted(runtime.subscribed_symbols)}
+
+@app.post("/api/fyers/stream/subscribe")
+async def subscribe_market_symbols(payload: StreamRequest):
+    if not payload.symbols:
+        raise HTTPException(422, "Provide at least one FYERS symbol.")
+    try:
+        await fyers_service.subscribe(payload.symbols)
+        return {"subscribed": sorted(runtime.subscribed_symbols),
+                "websocket_connected": runtime.connected}
+    except Exception as exc:
+        raise HTTPException(503, str(exc))
 
 @app.get("/api/funds")
 async def funds():
