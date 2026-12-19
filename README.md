@@ -78,6 +78,21 @@ Monitor:
 
 API docs: http://127.0.0.1:8000/docs
 
+## Live order entry
+
+The dashboard exposes a live order form and the API exposes:
+
+- POST /api/orders/preview — validates and previews; never submits.
+- POST /api/orders/execute — sends a single order through FyersModel.place_order.
+- POST /api/orders/cancel/{order_id} — requests cancellation.
+- GET /api/orders — inspect broker order book after submission.
+
+To permit live requests, set LIVE_ORDERS_ENABLED=true in the server environment and restart the process. Keep it false until the FYERS trading app is activated and the server's static public IP is whitelisted. Every submitted request also requires confirm_live_order=true and a unique idempotency_key. Reuse of a key is rejected; ambiguous network outcomes are marked UNKNOWN and must be checked in the FYERS order book before any retry.
+
+Single-leg option SELL requests are blocked. A multi-leg option workflow with protective hedge validation is not implemented yet. The live order form is for manually reviewed single orders; it is not an automatic strategy runner.
+
+FYERS API access alone is insufficient for live order entry. FYERS requires a Trading App (not a non-trading/data-only app) and a registered static IP. Orders can also be subject to exchange lot-size/tick-size checks and applicable retail-algo rules. The API acknowledgement is not proof of execution; verify order and trade status.
+
 ## Safety and development status
 
 - Never commit `.env`, access tokens, app secrets, or OAuth redirect URLs.
