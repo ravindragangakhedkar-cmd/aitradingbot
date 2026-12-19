@@ -87,7 +87,7 @@ The dashboard exposes a live order form and the API exposes:
 - POST /api/orders/cancel/{order_id} — requests cancellation.
 - GET /api/orders — inspect broker order book after submission.
 
-To permit live requests, set LIVE_ORDERS_ENABLED=true in the server environment and restart the process. Keep it false until the FYERS trading app is activated and the server's static public IP is whitelisted. Every submitted request also requires confirm_live_order=true and a unique idempotency_key. Reuse of a key is rejected; ambiguous network outcomes are marked UNKNOWN and must be checked in the FYERS order book before any retry.
+To permit live requests, set LIVE_ORDERS_ENABLED=true and TRADING_API_KEY to a separate long random secret in the server environment, then restart the process. Supply that secret in the dashboard order form; API clients must send it in the X-Trade-Approval header. Keep it false until the FYERS trading app is activated and the server's static public IP is whitelisted. Every submitted request also requires confirm_live_order=true and a unique idempotency_key. Reuse of a key is rejected; ambiguous network outcomes are marked UNKNOWN and must be checked in the FYERS order book before any retry.
 
 Single-leg option SELL requests are blocked. A multi-leg option workflow with protective hedge validation is not implemented yet. The live order form is for manually reviewed single orders; it is not an automatic strategy runner.
 
