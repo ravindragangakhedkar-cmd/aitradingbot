@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Trading Bot</title><style>
+body{font:15px system-ui;background:#0b1220;color:#e5e7eb;margin:0;padding:28px}main{max-width:1050px;margin:auto}
+.card{background:#131e30;border:1px solid #29364a;border-radius:14px;padding:20px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+small,.muted{color:#9ca3af}button{background:#2563eb;color:white;border:0;padding:11px 16px;border-radius:8px;cursor:pointer}
+input,textarea{box-sizing:border-box;width:100%;padding:12px;background:#0b1220;color:white;border:1px solid #39475d;border-radius:8px;margin:8px 0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#cbd5e1}.ok{color:#4ade80}.bad{color:#fbbf24}
+</style></head><body><main>
+<h1>AI Trading Bot</h1><p class="muted">FastAPI · FYERS · Persistent service · Approval-gated execution</p>
+<div class="grid"><section class="card"><small>FYERS authentication</small><h2 id="auth">Checking…</h2><button onclick="login()">Connect FYERS</button></section>
+<section class="card"><small>Market data WebSocket</small><h2 id="ws">Checking…</h2></section>
+<section class="card"><small>Last market tick</small><h2 id="tick">—</h2></section></div>
+<section class="card"><h2>Auto-decipher redirect URL</h2><p class="muted">Start login first, then paste the complete FYERS redirect URL. The server validates the one-time OAuth state.</p>
+<textarea id="redirect" rows="3" placeholder="Paste complete FYERS redirect URL"></textarea><button onclick="decipher()">Authenticate FYERS</button><pre id="authresult"></pre></section>
+<section class="card"><h2>Account interfaces</h2><button onclick="get('/api/funds')">Query funds</button> <button onclick="get('/api/positions')">Query net positions</button> <button onclick="get('/api/orders')">Query order book</button><pre id="result"></pre></section>
+<section class="card"><h2>Condition evaluation</h2><p class="muted">Iron Condor's 15 mandatory conditions will be connected in the strategy module. This scaffold does not approve trades.</p>
+<input id="symbol" value="NSE:RELIANCE-EQ"><button onclick="evaluate()">Start evaluation</button><pre id="evaluation"></pre></section>
+<section class="card"><h2>System status</h2><pre id="health">Loading…</pre></section>
+</main><script>
+async function get(url){let r=await fetch(url);let j=await r.json();document.getElementById('result').textContent=JSON.stringify(j,null,2)}
+async function login(){let r=await fetch('/auth/fyers/login');let j=await r.json();if(j.authorization_url)location.href=j.authorization_url;else document.getElementById('authresult').textContent=JSON.stringify(j)}
+async function decipher(){let r=await fetch('/api/fyers/decipher',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({redirect_url:document.getElementById('redirect').value})});document.getElementById('authresult').textContent=JSON.stringify(await r.json(),null,2);refresh()}
+async function evaluate(){let r=await fetch('/api/conditions/evaluate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol:document.getElementById('symbol').value,strategy:'IRON_CONDOR'})});document.getElementById('evaluation').textContent=JSON.stringify(await r.json(),null,2)}
+async function refresh(){let r=await fetch('/api/health');let j=await r.json();document.getElementById('auth').textContent=j.authenticated?'Authenticated':'Not connected';document.getElementById('ws').textContent=j.websocket_connected?'Connected':'Disconnected';document.getElementById('tick').textContent=j.last_tick_at||'No ticks';document.getElementById('health').textContent=JSON.stringify(j,null,2)}
+refresh();setInterval(refresh,5000);
+</script></body></html>
