@@ -8,13 +8,14 @@ from app.config import get_settings
 from app.database import init_db, save_evaluation, load_evaluation
 from app.state import runtime, utcnow
 from app.broker.fyers_service import fyers_service
+from app.token_store import load_token
 
 oauth_states: dict[str, float] = {}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
-    token = get_settings().fyers_access_token
+    token = get_settings().fyers_access_token or load_token()
     if token and fyers_service.configured():
         try:
             fyers_service.set_access_token(token)
