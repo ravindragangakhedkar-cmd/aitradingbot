@@ -1,13 +1,89 @@
 # AI Trading Bot
 
-FastAPI + Jinja2 trading dashboard with a persistent FYERS service, resumable condition evaluation, and approval-gated execution.
+FastAPI + Jinja2 foundation for a persistent FYERS v3 trading application.
 
-## Safety
+## Current foundation
 
-- Live orders are disabled by default.
-- No order is sent without explicit per-order approval.
-- Short option legs require protective hedges.
-- Missing or stale data never counts as a passing condition.
-- Backtests must use genuine historical option prices; no synthetic prices.
+- FastAPI application and Jinja2 dashboard.
+- FYERS OAuth login URL and complete redirect-URL decipher endpoint.
+- OAuth state is generated server-side, checked, time-limited (10 minutes), and one-time use.
+- FYERS SDK client initialized once and shared by account API handlers.
+- Market-data WebSocket start/subscribe endpoints with SDK reconnect enabled and symbol resubscription.
+- Encrypted local persistence of the current daily access token, allowing same-day app restarts without another paste/login.
+- Funds, positions and order-book read endpoints.
+- Evaluation job persistence foundation.
+- Live order placement disabled; execution endpoint intentionally returns HTTP 501 until the risk/approval workflow is implemented.
 
-See the project documentation and `.env.example` before configuring credentials.
+## Important FYERS session limitation
+
+FYERS documents that individual-app access tokens expire daily at **6:30 AM IST**. The current FYERS documentation does not provide a usable refresh-token flow for this individual-app login. Therefore, no application can keep the same access token valid indefinitely. This application keeps the authenticated client and WebSocket alive during the token's validity window, reconnects the data socket after transient network interruptions, and stores the token encrypted so a same-day process restart can restore it. A fresh FYERS OAuth login is still required after the broker's daily token expiry or revocation.
+
+The data socket uses a single SDK instance, `reconnect=True`, and restores the configured symbol list. A network outage, broker maintenance, machine sleep, process crash, or internet failure can still interrupt streaming. The health endpoint exposes connection state and last tick time; consumers must reject stale quotes.
+
+## Requirements
+
+- Python 3.10+
+- FYERS API v3 individual app and matching redirect URI configured in the FYERS developer portal.
+- A persistent machine/VPS. Do not deploy the socket worker as a short-lived serverless function.
+- FYERS market-data symbol subscription limits apply (Standard plan currently documents 100 symbols across data-socket connections).
+
+## Windows PowerShell setup
+
+Clone the repository and create a virtual environment:
+
+```powershell
+git clone https://github.com/ravindragangakhedkar-cmd/aitradingbot.git
+cd aitradingbot
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+Set environment variables in the same PowerShell session (use your own values; never commit them):
+
+```powershell
+$env:FYERS_CLIENT_ID = "YOUR_APP_ID"
+$env:FYERS_SECRET_KEY = "YOUR_APP_SECRET"
+$env:FYERS_REDIRECT_URI = "THE_EXACT_REDIRECT_URI_REGISTERED_WITH_FYERS"
+$env:APP_SECRET_KEY = "GENERATE_A_LONG_RANDOM_SECRET"
+$env:LIVE_ORDERS_ENABLED = "false"
+```
+
+Generate a strong app encryption secret if needed:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Start the server:
+
+```powershell
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Open http://127.0.0.1:8000. Click **Connect FYERS**, complete broker login, copy the full redirect URL, paste it into Auto-decipher, and authenticate. Then start the market stream using the API:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/fyers/stream/start -ContentType "application/json" -Body '{"symbols":["NSE:NIFTY50-INDEX","NSE:RELIANCE-EQ"]}'
+```
+
+Monitor:
+
+- `GET /api/health`
+- `GET /api/fyers/status`
+- `GET /api/funds`
+- `GET /api/positions`
+- `GET /api/orders`
+
+API docs: http://127.0.0.1:8000/docs
+
+## Safety and development status
+
+- Never commit `.env`, access tokens, app secrets, or OAuth redirect URLs.
+- The token is encrypted at rest using `APP_SECRET_KEY`; protect and back up that secret. Losing it makes the stored token unreadable.
+- Keep `LIVE_ORDERS_ENABLED=false`. Live execution is not implemented in this foundation.
+- No order may be sent without explicit per-order approval, independent risk checks, duplicate-order protection, and protective hedges for short options.
+- Missing/stale data must be reported as unavailable, not treated as a pass.
+- Do not produce options backtests using synthetic or assumed option prices.
+- The 15-condition Iron Condor quantitative evaluator, LLM explanation layer, full order workflow, and automated test suite are the next implementation stages. The current evaluation endpoint is a durable scaffold, not a functioning strategy verdict.
