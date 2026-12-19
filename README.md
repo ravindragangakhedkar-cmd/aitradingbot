@@ -12,7 +12,7 @@ FastAPI + Jinja2 foundation for a persistent FYERS v3 trading application.
 - Encrypted local persistence of the current daily access token, allowing same-day app restarts without another paste/login.
 - Funds, positions and order-book read endpoints.
 - Evaluation job persistence foundation.
-- Live order placement disabled; execution endpoint intentionally returns HTTP 501 until the risk/approval workflow is implemented.
+- Approval-gated manual live-order endpoint is implemented; it remains disabled by default until `LIVE_ORDERS_ENABLED=true` is explicitly set by the operator.
 
 ## Important FYERS session limitation
 
@@ -87,7 +87,7 @@ The dashboard exposes a live order form and the API exposes:
 - POST /api/orders/cancel/{order_id} — requests cancellation.
 - GET /api/orders — inspect broker order book after submission.
 
-To permit live requests, set LIVE_ORDERS_ENABLED=true and TRADING_API_KEY to a separate long random secret in the server environment, then restart the process. Supply that secret in the dashboard order form; API clients must send it in the X-Trade-Approval header. Keep it false until the FYERS trading app is activated and the server's static public IP is whitelisted. Every submitted request also requires confirm_live_order=true and a unique idempotency_key. Reuse of a key is rejected; ambiguous network outcomes are marked UNKNOWN and must be checked in the FYERS order book before any retry.
+To permit live requests, set LIVE_ORDERS_ENABLED=true and TRADING_API_KEY to a separate long random secret in the server environment, then restart the process. Supply that secret in the dashboard order form; API clients must send it in the X-Trade-Approval header. The configured FYERS trading app is **Algo trading app** and its verified static IP is `223.235.241.210`. Keep the live-order switch off until you have also configured the separate approval key and are ready to test with a small, manually reviewed order. Every submitted request also requires confirm_live_order=true and a unique idempotency_key. Reuse of a key is rejected; ambiguous network outcomes are marked UNKNOWN and must be checked in the FYERS order book before any retry.
 
 Single-leg option SELL requests are blocked. A multi-leg option workflow with protective hedge validation is not implemented yet. The live order form is for manually reviewed single orders; it is not an automatic strategy runner.
 
@@ -97,8 +97,8 @@ FYERS API access alone is insufficient for live order entry. FYERS requires a Tr
 
 - Never commit `.env`, access tokens, app secrets, or OAuth redirect URLs.
 - The token is encrypted at rest using `APP_SECRET_KEY`; protect and back up that secret. Losing it makes the stored token unreadable.
-- Keep `LIVE_ORDERS_ENABLED=false`. Live execution is not implemented in this foundation.
+- `LIVE_ORDERS_ENABLED` defaults to `false`; the manual order route is implemented but stays locked until explicitly enabled in the server environment.
 - No order may be sent without explicit per-order approval, independent risk checks, duplicate-order protection, and protective hedges for short options.
 - Missing/stale data must be reported as unavailable, not treated as a pass.
 - Do not produce options backtests using synthetic or assumed option prices.
-- The 15-condition Iron Condor quantitative evaluator, LLM explanation layer, full order workflow, and automated test suite are the next implementation stages. The current evaluation endpoint is a durable scaffold, not a functioning strategy verdict.
+- The autonomous strategy evaluator, hedge-aware multi-leg workflow, LLM explanation layer, and automated test suite remain future implementation stages. The current evaluation endpoint is a durable scaffold, not a functioning strategy verdict. The current evaluation endpoint is a durable scaffold, not a functioning strategy verdict.
