@@ -87,8 +87,8 @@ class FyersService:
                 client_id=self.cfg.fyers_client_id, token=token,
                 log_path="", is_async=False)
         runtime.fyers = self.client
-            runtime.authenticated = True
-            runtime.last_error = None
+        runtime.authenticated = True
+        runtime.last_error = None
         # Verify credentials before reporting connected.
         await self.profile()
         return True
