@@ -284,7 +284,24 @@ async def evaluate(payload: EvaluatePayload):
             ("Stock futures buildup", "Futures must show long buildup (price↑, OI↑) or short covering (price↑, OI↓)."),
             ("Support distance and price structure", "Price must be trading materially above support and moving upward."),
             ("Put credit spread strikes and hedge", "Suggest a short put and a lower-strike long put only after validated option-chain liquidity, bid/ask, expiry and risk data are available."),
-            ("3-day stock PCR trend", "The selected stock's put-call ratio must be calculated consistently from matched-expiry option-chain OI (or a clearly specified consistent PCR basis) and rise across the last three completed trading sessions; all three daily observations must be valid and timestamp-aligned."),
+            ("3-day stock PCR trend", "The selected stock's PCR must rise across the last three completed trading sessions using consistent, matched-expiry OI data.")
+        ]
+    elif strategy == "CREDIT_CALL_BEAR_SPREAD":
+        rules = [
+            ("NIFTY Supertrend (14,3,3)", "NIFTY Supertrend must be red / bearish."),
+            ("Stock Supertrend (14,3,3)", "Selected stock Supertrend must be red / bearish."),
+            ("EMA 20 vs EMA 50", "Stock EMA(20) must be less than EMA(50)."),
+            ("HV(10) vs HV(30)", "Stock HV(10) must be greater than HV(30)."),
+            ("Implied volatility", "IV must be range-bound or rising slightly; quantify against recent aligned IV observations."),
+            ("ATR(5) vs ATR(20)", "ATR(5) must exceed ATR(20) and be trending upward."),
+            ("Support bounce / reversal check", "Price must not be bouncing heavily from support; any bounce must not constitute a confirmed bullish reversal."),
+            ("Cash-market volume", "Recent cash-market volume must support the downward price move versus comparable prior sessions."),
+            ("Weekly and daily RSI(14)", "Both weekly and daily RSI(14) must be between 20 and 40 inclusive."),
+            ("ADX(14)", "ADX(14) must be greater than 22 and confirm a directional trend."),
+            ("Stock futures buildup", "Futures must show short buildup (price↓, OI↑) or long unwinding (price↓, OI↓)."),
+            ("Resistance distance and price structure", "Price must be materially below resistance and moving downward."),
+            ("Call credit spread strikes and hedge", "Suggest a short call and a higher-strike long call only after validated option-chain liquidity, bid/ask, expiry and risk data are available."),
+            ("3-day stock PCR trend", "The selected stock's PCR must fall across the last three completed trading sessions using consistent, matched-expiry OI data.")
         ]
     else:
         rules = [
@@ -294,24 +311,24 @@ async def evaluate(payload: EvaluatePayload):
                          "Call writing above ATM", "Put writing below ATM", "Options buildup",
                          "Futures buildup", "IV Rank", "IV Percentile", "ADX(14)", "RSI(14)"]
         ]
-    # Boundary relaxation is deliberately limited to soft numerical thresholds.
-    # Directional confirmation, data quality, contract validity and protective hedges
-    # remain hard gates and can never be relaxed.
     soft_boundary_guidance = {
-        "EMA 20 vs EMA 50": "If EMA20 is marginally below EMA50 by no more than 0.3%, mark RELAXED only when EMA20 is rising and price structure remains bullish.",
-        "HV(10) vs HV(30)": "Allow HV10 to be within 5% below HV30 only when volatility is expanding and all other directional gates pass.",
-        "ATR(5) vs ATR(20)": "Allow ATR5 to be within 5% below ATR20 only when ATR5 is rising on consecutive observations.",
-        "Weekly and daily RSI(14)": "Allow RSI 38–40 or 60–62 as a boundary exception only when both timeframes are directionally supportive.",
+        "EMA 20 vs EMA 50": "Allow a gap of up to 0.3% on the wrong side only if the fast EMA is moving in the required direction and price structure confirms the trend.",
+        "HV(10) vs HV(30)": "Allow HV10 up to 5% below HV30 only when volatility is expanding and other directional gates pass.",
+        "ATR(5) vs ATR(20)": "Allow ATR5 up to 5% below ATR20 only when ATR5 is rising on consecutive observations.",
+        "Weekly and daily RSI(14)": "Bull spread: allow 38–62. Bear spread: allow 18–42. Both timeframes must still confirm the intended directional bias.",
         "ADX(14)": "Allow ADX 20–22 only when ADX is rising and directional movement confirms the strategy bias.",
-        "3-day stock PCR trend": "Allow one near-flat daily step (change within 2%) only if the three-session PCR trend is otherwise rising and no session has a material decline.",
-        "Implied volatility": "Allow a very small uptick (up to 2% relative over the comparison window) only if IV remains range-bound and option liquidity is sound.",
+        "3-day stock PCR trend": "Allow one near-flat daily step (absolute change within 2%) only if the overall three-session PCR trend moves in the required direction and there is no material counter-move.",
+        "Implied volatility": "Allow a very small move against the preferred IV direction (up to 2% relative over the comparison window) only if IV remains range-bound and liquidity is sound.",
         "Cash-market volume": "Allow volume up to 10% below the comparison average only if price/volume direction and futures buildup independently confirm the move.",
         "Resistance retracement": "Allow a shallow pullback within 1% of the recent swing high only if support holds and price resumes upward.",
+        "Support bounce / reversal check": "Allow a shallow bounce within 1% of recent support only if bearish structure and resistance remain intact; a confirmed reversal is a hard fail.",
         "Support distance and price structure": "Allow a modest support-distance shortfall (up to 0.5% of price) only if support is intact and price is rising.",
-        "Stock futures buildup": "No relaxation: futures price must be rising and OI must show long buildup or short covering.",
-        "NIFTY Supertrend (14,3,3)": "No relaxation: NIFTY Supertrend must be green.",
-        "Stock Supertrend (14,3,3)": "No relaxation: stock Supertrend must be green.",
-        "Put credit spread strikes and hedge": "No relaxation: a valid lower-strike protective put, matched expiry, executable quotes and defined max loss are mandatory."
+        "Resistance distance and price structure": "Allow a modest resistance-distance shortfall (up to 0.5% of price) only if resistance holds and price is falling.",
+        "Stock futures buildup": "No relaxation: futures price must move in the strategy direction and OI must confirm the specified buildup/unwinding category.",
+        "NIFTY Supertrend (14,3,3)": "No relaxation: NIFTY Supertrend colour must confirm the strategy direction.",
+        "Stock Supertrend (14,3,3)": "No relaxation: stock Supertrend colour must confirm the strategy direction.",
+        "Put credit spread strikes and hedge": "No relaxation: a valid lower-strike protective put, matched expiry, executable quotes and defined max loss are mandatory.",
+        "Call credit spread strikes and hedge": "No relaxation: a valid higher-strike protective call, matched expiry, executable quotes and defined max loss are mandatory."
     }
     conditions = [{
         "name": name, "current": None, "previous": None, "delta": None,
@@ -324,6 +341,7 @@ async def evaluate(payload: EvaluatePayload):
     } for name, rule in rules]
     cfg = get_settings()
     market_calendar = build_market_calendar(None, payload.symbol, cfg.nse_holidays, cfg.bse_holidays)
+    option_name = "Bull Put Credit Spread" if strategy == "CREDIT_PUT_BULL_SPREAD" else "Bear Call Credit Spread" if strategy == "CREDIT_CALL_BEAR_SPREAD" else None
     item = {
         "id": evaluation_id, "symbol": payload.symbol.upper(), "strategy": strategy,
         "status": "INSUFFICIENT_DATA", "market_calendar": market_calendar,
@@ -331,20 +349,20 @@ async def evaluate(payload: EvaluatePayload):
         "support_resistance": {"support": "UNAVAILABLE", "resistance": "UNAVAILABLE"},
         "directional_bias": "UNAVAILABLE", "data_timestamp": None,
         "option_structure": {
-            "strategy": "Bull Put Credit Spread" if strategy == "CREDIT_PUT_BULL_SPREAD" else "UNAVAILABLE",
-            "short_put": "UNAVAILABLE", "long_put_hedge": "UNAVAILABLE",
+            "strategy": option_name,
+            "short_leg": "UNAVAILABLE", "protective_hedge": "UNAVAILABLE",
             "net_credit": "UNAVAILABLE", "max_profit": "UNAVAILABLE",
-            "max_loss": "UNAVAILABLE", "reason": "Live, expiry-matched option-chain bid/ask and contract data are not connected. No strikes or prices will be guessed."
-        } if strategy == "CREDIT_PUT_BULL_SPREAD" else None,
+            "max_loss": "UNAVAILABLE",
+            "reason": "Live, expiry-matched option-chain bid/ask and contract data are not connected. No strikes or prices will be guessed."
+        } if option_name else None,
         "boundary_relaxation": {
             "enabled": payload.allow_boundary_relaxation,
             "policy": "Only explicitly listed soft numerical conditions may use narrow boundary tolerances. Every relaxed condition must be labelled RELAXED and named in relaxed_conditions.",
             "relaxed_conditions": [],
-            "hard_gates": ["NIFTY and stock Supertrend direction", "valid timestamped data", "futures price/OI direction", "protective option hedge", "valid expiry and executable option quotes"],
-            "note": "Relaxation never converts missing or stale data into a pass."
+            "hard_gates": ["NIFTY and stock Supertrend direction", "valid timestamped data", "futures price/OI direction", "protective option hedge", "valid expiry and executable option quotes"]
         },
         "relaxed_conditions": [],
-        "reason": "Evaluation is fail-closed. The boundary-relaxation policy is configured, but validated FYERS observations and calculations are not connected. Every condition remains NOT VERIFIED until measured data is available; no boundary exception can be applied to missing data.",
+        "reason": "Evaluation is fail-closed. Validated FYERS observations and calculations are not connected. Every condition remains NOT VERIFIED until measured data is available; no boundary exception can be applied to missing data.",
         "order_authorized": False, "updated_at": utcnow()
     }
     runtime.evaluations[evaluation_id] = item
