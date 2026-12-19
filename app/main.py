@@ -5,10 +5,11 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 from app.config import get_settings
-from app.database import init_db, save_evaluation, load_evaluation
+from app.database import init_db, save_evaluation, load_evaluation, get_order_request, reserve_order_request, finish_order_request
 from app.state import runtime, utcnow
 from app.broker.fyers_service import fyers_service
 from app.token_store import load_token
+import re
 
 oauth_states: dict[str, float] = {}
 
@@ -38,14 +39,17 @@ class StreamRequest(BaseModel):
     symbols: list[str] = Field(default_factory=list)
 
 class OrderPreview(BaseModel):
-    symbol: str
-    qty: int = Field(gt=0)
+    symbol: str = Field(min_length=3, max_length=64)
+    qty: int = Field(gt=0, le=100000)
     side: str
-    order_type: int = 2
+    order_type: int = Field(default=2, ge=1, le=4)
     product_type: str = "INTRADAY"
-    limit_price: float = 0
-    stop_price: float = 0
-    disclosed_qty: int = 0
+    limit_price: float = Field(default=0, ge=0)
+    stop_price: float = Field(default=0, ge=0)
+    disclosed_qty: int = Field(default=0, ge=0)
+    validity: str = "DAY"
+    confirm_live_order: bool = False
+    idempotency_key: str = Field(min_length=8, max_length=64)
 
 @app.get("/", response_class=HTMLResponse)
 async def dashboard(request: Request):
@@ -140,14 +144,86 @@ async def orders():
 async def order_preview(order: OrderPreview):
     if order.side.upper() not in {"BUY","SELL"}:
         raise HTTPException(422,"side must be BUY or SELL")
-    return {"preview":order.model_dump(),"live_orders_enabled":get_settings().live_orders_enabled,
-            "execution":"Not submitted. Explicit approval and risk validation required."}
+    return {"preview":order.model_dump(exclude={"confirm_live_order"}),
+            "live_orders_enabled":get_settings().live_orders_enabled,
+            "execution":"Preview only. No broker request has been sent."}
 
 @app.post("/api/orders/execute")
 async def order_execute(order: OrderPreview):
+    cfg = get_settings()
+    if not cfg.live_orders_enabled:
+        raise HTTPException(403,"Live orders are disabled. Set LIVE_ORDERS_ENABLED=true only after activating a FYERS trading app and whitelisting this server's static IP.")
+    if not runtime.authenticated:
+        raise HTTPException(401,"FYERS session is not authenticated.")
+    if not order.confirm_live_order:
+        raise HTTPException(400,"Explicit per-order confirmation is required.")
+    side = order.side.upper()
+    product = order.product_type.upper()
+    if side not in {"BUY","SELL"}:
+        raise HTTPException(422,"side must be BUY or SELL.")
+    if product not in {"INTRADAY","CNC","MARGIN","MTF"}:
+        raise HTTPException(422,"Unsupported FYERS product_type.")
+    if order.validity.upper() not in {"DAY","IOC"}:
+        raise HTTPException(422,"validity must be DAY or IOC.")
+    if order.order_type in {1,4} and order.limit_price <= 0:
+        raise HTTPException(422,"Limit price is required for limit/stop-limit orders.")
+    if order.order_type in {3,4} and order.stop_price <= 0:
+        raise HTTPException(422,"Stop price is required for stop/stop-limit orders.")
+    # Never permit an unhedged single-leg short option order.
+    opt_symbol = bool(re.search(r"(?:CE|PE)(?:-?\d+)?$", order.symbol.upper()))
+    if opt_symbol and side == "SELL":
+        raise HTTPException(403,"Single-leg option SELL is blocked. Use a validated multi-leg order with protective hedge legs; naked option selling is prohibited.")
+    payload = {
+        "symbol": order.symbol.upper(), "qty": order.qty,
+        "type": order.order_type, "side": 1 if side == "BUY" else -1,
+        "productType": product, "limitPrice": order.limit_price,
+        "stopPrice": order.stop_price, "validity": order.validity.upper(),
+        "disclosedQty": order.disclosed_qty, "offlineOrder": False,
+        "orderTag": "AITB-" + order.idempotency_key[:10]
+    }
+    prior = await get_order_request(order.idempotency_key)
+    if prior:
+        raise HTTPException(409,{"message":"This idempotency key has already been used. Do not resubmit; inspect order book before retrying.","prior":prior})
+    reserved = await reserve_order_request(order.idempotency_key,payload)
+    if not reserved:
+        raise HTTPException(409,"Duplicate order request blocked.")
+    try:
+        response = await fyers_service.place_order(payload)
+        if not isinstance(response,dict):
+            await finish_order_request(order.idempotency_key,"UNKNOWN",{"raw":str(response)})
+            raise HTTPException(502,"Unrecognized FYERS response. Check order book; do not retry blindly.")
+        success = response.get("s") == "ok" or bool(response.get("id"))
+        await finish_order_request(order.idempotency_key,"ACKNOWLEDGED" if success else "REJECTED",response)
+        if not success:
+            raise HTTPException(502,{"message":"FYERS rejected the order.","broker_response":response})
+        return {"submitted":True,"status":"ACKNOWLEDGED","broker_response":response,
+                "note":"Acknowledgement is not proof of execution. Verify order/trade book."}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        # Ambiguous network failures are deliberately not retried to avoid duplicate orders.
+        await finish_order_request(order.idempotency_key,"UNKNOWN",{"error":str(exc)})
+        raise HTTPException(502,"Order outcome is unknown. Check FYERS order book before any retry.")
+
+
+@app.post("/api/orders/cancel/{order_id}")
+async def cancel_order(order_id: str):
+    if not runtime.authenticated:
+        raise HTTPException(401,"FYERS session is not authenticated.")
     if not get_settings().live_orders_enabled:
-        raise HTTPException(403,"Live orders are disabled. Enable only after independent risk and approval controls are configured.")
-    raise HTTPException(501,"Live execution is intentionally not enabled in this initial scaffold.")
+        raise HTTPException(403,"Live order management is disabled.")
+    try:
+        return await fyers_service.cancel_order(order_id)
+    except Exception as exc:
+        raise HTTPException(502,f"FYERS cancellation request failed: {exc}")
+
+@app.get("/api/algo/status")
+async def algo_status():
+    return {"live_order_api_enabled":get_settings().live_orders_enabled,
+            "fyers_authenticated":runtime.authenticated,
+            "strategy_auto_execution_enabled":False,
+            "strategy_engine_ready":False,
+            "reason":"The current condition endpoint is a scaffold and does not yet produce validated strategy signals. Automatic strategy execution remains locked until quantitative evaluation, hedge construction, risk limits and order monitoring are implemented."}
 
 @app.post("/api/conditions/evaluate")
 async def evaluate(payload: EvaluatePayload):
