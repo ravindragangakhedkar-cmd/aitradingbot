@@ -8,7 +8,7 @@ from app.config import get_settings
 from app.database import init_db, save_evaluation, load_evaluation, get_order_request, reserve_order_request, finish_order_request
 from app.state import runtime, utcnow
 from app.broker.fyers_service import fyers_service
-from app.token_store import load_token
+from app.token_store import load_token, delete_token
 import re
 
 oauth_states: dict[str, float] = {}
@@ -66,6 +66,23 @@ async def fyers_status():
     return {"configured":fyers_service.configured(),"authenticated":runtime.authenticated,
             "market_data_connected":runtime.connected,"last_tick_at":runtime.last_tick_at,
             "subscribed_symbols":sorted(runtime.subscribed_symbols),"last_error":runtime.last_error}
+
+@app.post("/api/fyers/disconnect")
+async def fyers_disconnect():
+    # Close the market-data socket and clear the in-memory broker session.
+    task = getattr(app.state, "fyers_stream_task", None)
+    await fyers_service.disconnect()
+    if task and not task.done():
+        task.cancel()
+    app.state.fyers_stream_task = None
+    try:
+        delete_token()
+    except Exception as exc:
+        runtime.last_error = f"Logged out in memory, but stored token cleanup failed: {exc}"
+        raise HTTPException(500, runtime.last_error)
+    runtime.last_error = None
+    return {"authenticated": False, "market_data_connected": False,
+            "message": "FYERS session disconnected and locally stored token removed."}
 
 @app.get("/auth/fyers/login")
 async def fyers_login():
