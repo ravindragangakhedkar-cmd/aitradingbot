@@ -55,7 +55,26 @@ class OrderPreview(BaseModel):
 
 @app.get("/", response_class=HTMLResponse)
 async def dashboard(request: Request):
-    return templates.TemplateResponse(request=request, name="dashboard.html", context={"request": request})
+    return templates.TemplateResponse(request=request, name="dashboard.html",
+                                      context={"request": request, "strategy_page": ""})
+
+
+STRATEGY_PAGES = {
+    "iron-condor": "IRON_CONDOR",
+    "credit-put-bull-spread": "CREDIT_PUT_BULL_SPREAD",
+    "credit-call-bear-spread": "CREDIT_CALL_BEAR_SPREAD",
+}
+
+
+@app.get("/strategies/{strategy_slug}", response_class=HTMLResponse)
+async def strategy_dashboard_page(request: Request, strategy_slug: str):
+    strategy = STRATEGY_PAGES.get(strategy_slug)
+    if not strategy:
+        raise HTTPException(404, "Unknown option strategy page.")
+    return templates.TemplateResponse(
+        request=request, name="dashboard.html",
+        context={"request": request, "strategy_page": strategy}
+    )
 
 @app.get("/api/health")
 async def health():
