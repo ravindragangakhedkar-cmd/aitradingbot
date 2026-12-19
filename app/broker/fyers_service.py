@@ -153,7 +153,6 @@ class FyersService:
             runtime.last_error = None
             wanted = list(runtime.subscribed_symbols)
             if wanted:
-                if wanted:
                 self.socket.subscribe(symbols=wanted, data_type="SymbolUpdate")
             self.socket.keep_running()
         self.socket = data_ws.FyersDataSocket(
