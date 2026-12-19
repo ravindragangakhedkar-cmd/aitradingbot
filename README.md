@@ -123,3 +123,18 @@ $env:BSE_HOLIDAYS = "2026-01-26,2026-03-03,2026-03-26"
 ```
 
 The lists above are format examples only, not a complete official holiday calendar. The API reports how many dates are configured. **Do not use a calculated calendar date as proof that a contract is listed:** before using an expiry for analysis or trading, the live FYERS contract master must confirm the exact symbol and expiry. The current calendar integration exposes the date policy and computed dates; contract-master reconciliation remains a required next integration.
+
+## Indicator roadmap — Bollinger Bands and range-breakout probability
+
+Bollinger Bands are a priority indicator for the market-analysis engine and dashboard. The planned default configuration is a 20-period moving average with bands at 2 standard deviations, with timeframe and settings configurable. The analysis should expose:
+
+- Middle, upper and lower bands, current price position, and the live band range.
+- Band width and width change, including squeeze/contraction and expansion states.
+- Price containment: the proportion of recent completed candles that stayed inside the bands, plus current consecutive in-band/out-of-band status.
+- Breakout direction and strength: confirmed close above the upper band or below the lower band, distinguishing intrabar touches from candle-close confirmation.
+- A calibrated probability estimate for the selected forecast/holding horizon: (1) price remains within the current BB range, (2) breaks above the upper band, or (3) breaks below the lower band. Show all three probabilities and ensure they sum to 100% when a valid estimate is available.
+- Supporting evidence such as band width/squeeze, trend strength, momentum, volume and recent volatility; display the factors behind the estimate.
+
+The probability model must be calibrated and validated against genuine historical FYERS market data for the same instrument and timeframe. It must not treat a simple Bollinger Band touch as a confirmed breakout, and must display **INSUFFICIENT_DATA / UNAVAILABLE** rather than fabricated probabilities when the sample or data quality is inadequate. Dashboard presentation should include a band-range chart, price position, colour-coded probability bars and a clear stay-in-range / upside-breakout / downside-breakout interpretation.
+
+This is a roadmap requirement, not a claim that the probability model or live indicator has already been implemented.
