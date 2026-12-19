@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     app_port: int = 8000
     app_secret_key: str = "change-me"
     live_orders_enabled: bool = False
+    trading_api_key: str = ""
     fyers_requests_per_second: float = 4.0
     fyers_requests_per_minute: int = 45
     openai_api_key: str = ""
