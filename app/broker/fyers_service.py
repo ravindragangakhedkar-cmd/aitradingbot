@@ -113,6 +113,9 @@ class FyersService:
     async def positions(self):
         return await self.call("positions")
 
+    async def holdings(self):
+        return await self.call("holdings")
+
     async def orderbook(self):
         return await self.call("orderbook")
 
