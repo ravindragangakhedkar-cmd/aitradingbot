@@ -116,6 +116,13 @@ class FyersService:
     async def orderbook(self):
         return await self.call("orderbook")
 
+    async def place_order(self, order_data: dict):
+        # Sync endpoint returns the exchange order reference where available.
+        return await self.call("place_order", order_data)
+
+    async def cancel_order(self, order_id: str):
+        return await self.call("cancel_order", {"id": order_id})
+
     async def start_data_socket(self, symbols: list[str] | None = None):
         if not self.client:
             raise RuntimeError("Authenticate with FYERS first.")
