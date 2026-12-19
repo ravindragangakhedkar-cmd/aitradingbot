@@ -102,3 +102,24 @@ FYERS API access alone is insufficient for live order entry. FYERS requires a Tr
 - Missing/stale data must be reported as unavailable, not treated as a pass.
 - Do not produce options backtests using synthetic or assumed option prices.
 - The autonomous strategy evaluator, hedge-aware multi-leg workflow, LLM explanation layer, and automated test suite remain future implementation stages. The current evaluation endpoint is a durable scaffold, not a functioning strategy verdict. The current evaluation endpoint is a durable scaffold, not a functioning strategy verdict.
+
+
+## Trading-date and derivatives-expiry policy
+
+The market calendar endpoint `GET /api/market/calendar?symbol=NSE:RELIANCE-EQ` and every condition-evaluation response apply these rules:
+
+- Trading date is the current exchange session during market hours (09:15–15:30 IST). Before the open, it is the previous completed session. After the close, today's completed session remains the latest full session. Weekends and configured exchange holidays roll back to the preceding session.
+- NIFTY weekly options use the NSE Tuesday cycle.
+- SENSEX weekly options use the BSE Thursday cycle.
+- Stock futures OI and price analysis uses the selected stock's forthcoming monthly futures expiry: NSE stocks use the monthly Tuesday cycle; BSE stocks use the monthly Thursday cycle.
+- If a scheduled expiry is an exchange holiday, the calendar rolls it back to the preceding session.
+- The selected stock symbol must include its exchange prefix (for example `NSE:RELIANCE-EQ` or `BSE:...`) so the stock-futures exchange calendar is unambiguous.
+
+Configure exchange holidays in the process environment as comma-separated ISO dates; update these when each exchange publishes its annual holiday list:
+
+```powershell
+$env:NSE_HOLIDAYS = "2026-01-26,2026-03-03,2026-03-26"
+$env:BSE_HOLIDAYS = "2026-01-26,2026-03-03,2026-03-26"
+```
+
+The lists above are format examples only, not a complete official holiday calendar. The API reports how many dates are configured. **Do not use a calculated calendar date as proof that a contract is listed:** before using an expiry for analysis or trading, the live FYERS contract master must confirm the exact symbol and expiry. The current calendar integration exposes the date policy and computed dates; contract-master reconciliation remains a required next integration.
