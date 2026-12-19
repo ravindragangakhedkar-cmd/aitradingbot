@@ -422,10 +422,17 @@ async def evaluate(payload: EvaluatePayload):
     } for name, rule in rules]
     cfg = get_settings()
     market_calendar = build_market_calendar(None, payload.symbol, cfg.nse_holidays, cfg.bse_holidays)
+    reference_price = None
+    reference_price_error = None
+    try:
+        reference_price = await fyers_service.reference_price(payload.symbol)
+    except Exception as exc:
+        reference_price_error = str(exc)
     option_name = "Bull Put Credit Spread" if strategy == "CREDIT_PUT_BULL_SPREAD" else "Bear Call Credit Spread" if strategy == "CREDIT_CALL_BEAR_SPREAD" else None
     item = {
         "id": evaluation_id, "symbol": payload.symbol.upper(), "strategy": strategy,
         "status": "INSUFFICIENT_DATA", "market_calendar": market_calendar,
+        "reference_price": reference_price, "reference_price_error": reference_price_error,
         "conditions": conditions,
         "support_resistance": {"support": "UNAVAILABLE", "resistance": "UNAVAILABLE"},
         "directional_bias": "UNAVAILABLE", "data_timestamp": None,
