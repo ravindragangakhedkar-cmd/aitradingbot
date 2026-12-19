@@ -138,3 +138,30 @@ Bollinger Bands are a priority indicator for the market-analysis engine and dash
 The probability model must be calibrated and validated against genuine historical FYERS market data for the same instrument and timeframe. It must not treat a simple Bollinger Band touch as a confirmed breakout, and must display **INSUFFICIENT_DATA / UNAVAILABLE** rather than fabricated probabilities when the sample or data quality is inadequate. Dashboard presentation should include a band-range chart, price position, colour-coded probability bars and a clear stay-in-range / upside-breakout / downside-breakout interpretation.
 
 This is a roadmap requirement, not a claim that the probability model or live indicator has already been implemented.
+
+## Indicator roadmap — Options and Futures buildup analysis
+
+Options buildup and Futures buildup are priority indicators for the market-analysis engine and dashboard. They must be calculated from genuine, timestamp-aligned FYERS price and open-interest data for the correct instrument, expiry and contract. The analysis should classify the four standard price/OI combinations:
+
+- **Long buildup:** price rising and open interest rising.
+- **Short buildup:** price falling and open interest rising.
+- **Short covering:** price rising and open interest falling.
+- **Long unwinding:** price falling and open interest falling.
+
+### Options buildup
+
+- Analyse CE and PE contracts separately by strike and expiry, including ATM and relevant OTM/ITM strikes.
+- Show price change, OI change (absolute and percentage), volume, and available IV/Greeks alongside each buildup classification.
+- Provide strike-wise buildup summaries and aggregate call-side / put-side positioning, with expiry clearly identified.
+- Highlight concentration and material changes in OI, while distinguishing fresh buildup from unwinding and avoiding conclusions based on OI alone.
+
+### Futures buildup
+
+- Analyse the selected stock's forthcoming monthly futures contract, using the exchange-specific expiry policy already documented in this repository.
+- Show futures price change, OI change (absolute and percentage), volume, and buildup classification.
+- Display stock-wise buildup strength and changes over the selected intraday interval and completed-session comparisons where reliable data exists.
+- Keep futures price/OI interpretation separate from options positioning, then combine them in the overall market-bias explanation with transparent supporting evidence.
+
+### Dashboard and data-quality requirements
+
+Use colour-coded long buildup, short buildup, short covering and long unwinding labels, plus strike-wise/options and stock-wise/futures visual summaries. Show the selected instrument, exchange, expiry, timeframe, data timestamp and whether the feed is live or historical. Reject stale, missing, mismatched-expiry or unsynchronised price/OI observations; report **INSUFFICIENT_DATA / UNAVAILABLE** rather than guessing. Validate classifications against genuine FYERS data before using them in strategy signals. These are roadmap requirements and are not yet claims of implemented live analytics.
