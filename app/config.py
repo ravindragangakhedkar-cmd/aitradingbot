@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     fyers_requests_per_minute: int = 45
     openai_api_key: str = ""
     llm_model: str = ""
+    nse_holidays: str = ""
+    bse_holidays: str = ""
 
 @lru_cache
 def get_settings() -> Settings:
